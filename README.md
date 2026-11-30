@@ -1,2 +1,30 @@
-# SEA-AIR-CONTROL
-Radar aeronavale ADS-B e AIS per Rainmeter su Windows
+# SEA & AIR CONTROL
+
+Skin Rainmeter per Windows con radar aeronavale animato, traffico ADS-B, traffico AIS opzionale e mappa satellitare scaricata durante l’uso.
+
+## Installazione
+
+1. Installa Rainmeter con il plugin RunCommand incluso e usa Windows PowerShell 5.1.
+2. Scarica o clona il repository. Copia la cartella `AIR_CONTROL` nella cartella Skins indicata da Rainmeter (di norma `Documents\Rainmeter\Skins`).
+3. In Gestisci Rainmeter, aggiorna l’elenco, seleziona `AIR_CONTROL.ini` e caricalo.
+4. Per il traffico navale, installa Python per Windows con il launcher `py.exe`, poi esegui `py -m pip install -r requirements.txt` dalla radice del repository. Usa come interprete predefinito del launcher quello in cui hai installato la dipendenza.
+
+## Chiave AIS locale
+
+Ottieni una chiave da [AISstream](https://aisstream.io/) e, in Windows PowerShell, esegui:
+
+```powershell
+$directory = Join-Path $env:LOCALAPPDATA 'Nautilus-AIS'
+New-Item -ItemType Directory -Path $directory -Force | Out-Null
+Read-Host 'Chiave AISstream' -AsSecureString |
+    ConvertFrom-SecureString |
+    Set-Content -LiteralPath (Join-Path $directory 'key.dpapi')
+```
+
+Aggiorna la skin dopo aver salvato la chiave. Windows DPAPI lega il file all’utente e al PC che lo hanno creato. Senza la chiave resta disponibile il radar aereo.
+
+## Posizione e dati
+
+Il centro predefinito è Catania (37.50 N, 15.08 E). Se la posizione Windows è disponibile e rientra nell’area supportata (35–40 N, 10–18 E), la skin usa le coordinate arrotondate a due decimali. Per forzare Catania, disabilita l’accesso alla posizione per le app desktop dalle impostazioni di Windows.
+
+La skin invia il centro del radar ad ADS-B e al servizio cartografico per richiedere i dati della zona. Con AIS attivo, invia ad AISstream il rettangolo geografico della sottoscrizione. Le fonti sono [adsb.fi](https://adsb.fi/), [AISstream](https://aisstream.io/) ed Esri World Imagery. Le immagini restano nella cache locale e sono soggette alle condizioni dei rispettivi fornitori.

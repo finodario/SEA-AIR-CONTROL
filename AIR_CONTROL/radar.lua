@@ -114,32 +114,33 @@ end
 local function readShips()
  ships={}
  local f=io.open(dir..'ships.tsv','r')
- local count=0; local stale=0
+ local count=0
+ local now=os.time()
  local head='AIS WAITING'
  if f then
   local data=f:read('*a'); f:close()
   head=data:match('^[^\r\n]+') or head
   for id,name,la,lo,h,seen in data:gmatch('(%d+)|([^|\r\n]+)|([%d%.%-]+)|([%d%.%-]+)|([%d%.%-]+)|(%d+)') do
    local x,y=xy(tonumber(la),tonumber(lo))
-   if (x-320)^2+(y-345)^2<=270^2 and count<80 and os.time()-tonumber(seen)<1800 then
+   if (x-320)^2+(y-345)^2<=270^2 and count<80 and now-tonumber(seen)<120 then
     count=count+1
     local s='Ship'..count;local n='ShipName'..count
-    local old=os.time()-tonumber(seen)>300
-    if old then stale=stale+1 end
-    ships[count]={s=s,n=n,h=h,old=old,x=x,y=y,label=name..(old and ' [OLD]' or ''),a=math.atan2(x-320,345-y)/(2*math.pi)%1,level=-1}
+    ships[count]={s=s,n=n,h=h,seen=tonumber(seen),x=x,y=y,label=name,a=math.atan2(x-320,345-y)/(2*math.pi)%1,level=-1}
     set(s,'X',math.floor(x-7));set(s,'Y',math.floor(y-7))
-    set(s,'Shape','Path Hull | Fill Color '..(old and '90,125,145' or '80,200,255')..' | Stroke Color 15,70,100 | StrokeWidth 1 | Rotate '..h..',7,7')
-    set(n,'FontColor',old and '125,155,170' or '100,215,255')
+    set(s,'Shape','Path Hull | Fill Color 80,200,255 | Stroke Color 15,70,100 | StrokeWidth 1 | Rotate '..h..',7,7')
+    set(n,'FontColor','100,215,255')
+    set(s,'ToolTipText',name)
     SKIN:Bang('!ShowMeter',s)
    end
   end
  end
  for i=count+1,80 do SKIN:Bang('!HideMeter','Ship'..i);SKIN:Bang('!HideMeter','ShipName'..i) end
- set('ShipStatus','Text',head..' | '..count..' SHIPS ('..stale..' OLD)')
+ set('ShipStatus','Text',head..' | '..count..' SHIPS')
 end
 
 local label_height, label_gap, marker_radius = 17, 3, 13
 local label_offsets = {0, -20, 20, -40, 40}
+local ship_label_offsets = {0, -20, 20}
 
 local function labelFits(x,y,width,occupied)
  if x<22 or y<75 or x+width>618 or y+label_height>616 then return false end
@@ -163,6 +164,8 @@ local function layoutLabels()
   end
  end
  table.sort(targets,function(a,b)
+  if (a.l~=nil)~=(b.l~=nil) then return a.l~=nil end
+  if a.seen and b.seen and a.seen~=b.seen then return a.seen>b.seen end
   if a.y~=b.y then return a.y<b.y end
   if a.x~=b.x then return a.x<b.x end
   return (a.l or a.n)<(b.l or b.n)
@@ -174,7 +177,7 @@ local function layoutLabels()
   local right=math.ceil(target.x+marker_radius+label_gap)
   local center=math.floor(target.y-label_height/2)
   local found_x,found_y
-  for _,offset in ipairs(label_offsets) do
+  for _,offset in ipairs(target.n and ship_label_offsets or label_offsets) do
    local y=center+offset
    if labelFits(right,y,width,occupied) then
     found_x,found_y=right,y
@@ -186,6 +189,7 @@ local function layoutLabels()
   end
   if found_x then
    set(meter,'Text',target.label);set(meter,'W',width)
+   if target.n then set(meter,'H',label_height);set(meter,'ClipString',1) end
    set(meter,'X',found_x);set(meter,'Y',found_y)
    SKIN:Bang('!ShowMeter',meter)
    occupied[#occupied+1]={left=found_x,right=found_x+width,
@@ -233,11 +237,10 @@ function Update()
    local q=level/8
    local baseR,baseG,baseB=80,200,255
    local peakR,peakG,peakB=235,255,255
-   if v.old then baseR,baseG,baseB=90,125,145;peakR,peakG,peakB=155,190,210 end
    local r=math.floor(baseR+(peakR-baseR)*q)
    local g=math.floor(baseG+(peakG-baseG)*q)
    local b=math.floor(baseB+(peakB-baseB)*q)
-   local alpha=math.floor((v.old and 100 or 235)*q)
+   local alpha=math.floor(235*q)
    set(v.s,'Shape','Path Hull | Fill Color '..r..','..g..','..b..' | Stroke Color 15,70,100 | StrokeWidth 1 | Rotate '..v.h..',7,7')
    set(v.s,'Shape2','Ellipse 7,7,11 | Fill Color 80,200,255,'..math.floor(alpha/5)..' | Stroke Color 120,225,255,'..alpha..' | StrokeWidth 1.5')
    set(v.n,'FontColor',r..','..g..','..b)

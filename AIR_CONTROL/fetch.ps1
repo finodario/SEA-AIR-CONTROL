@@ -2,35 +2,42 @@ param([string]$dir)
 $ErrorActionPreference='Stop'
 $c=[Globalization.CultureInfo]::InvariantCulture
 $lat=37.50; $lon=15.08; $source='CATANIA FALLBACK'
-$choicePath=Join-Path $env:LOCALAPPDATA 'SEA-AIR-CONTROL\location-choice.txt'
-$choice='deny'
-try {
- if(Test-Path -LiteralPath $choicePath){
-  $choice=[IO.File]::ReadAllText($choicePath).Trim()
- } else {
-  Add-Type -AssemblyName PresentationFramework
-  $message='Vuoi usare la posizione di Windows per centrare la mappa del radar?' + [Environment]::NewLine + [Environment]::NewLine +
-   'Con Si, le coordinate arrotondate saranno usate per richiedere la mappa e i dati di traffico locali. Con No, vedrai la mappa di Catania.'
-  $answer=[System.Windows.MessageBox]::Show($message,'SEA & AIR CONTROL','YesNo','Question','No')
-  $choice=if($answer -eq 'Yes'){'allow'}else{'deny'}
-  [IO.Directory]::CreateDirectory((Split-Path -Parent $choicePath)) | Out-Null
-  [IO.File]::WriteAllText($choicePath,$choice)
- }
-} catch { $choice='deny' }
-
-if($choice -eq 'allow'){
- try {
-  Add-Type -AssemblyName System.Device
-  $w=New-Object System.Device.Location.GeoCoordinateWatcher ([System.Device.Location.GeoPositionAccuracy]::Default)
+$locationPath=Join-Path $env:LOCALAPPDATA 'SEA-AIR-CONTROL\map-location.json'
+if(!(Test-Path -LiteralPath $locationPath)){
+ Add-Type -AssemblyName Microsoft.VisualBasic
+ Add-Type -AssemblyName PresentationFramework
+ $placePrompt='Scrivi una citta, eventualmente seguita da regione o Paese (es. Genova, Italia). Il nome verra cercato con Open-Meteo. Annulla per usare Catania.'
+ $selection=@{latitude=$lat;longitude=$lon;label=$source}
+ while($true){
+  $query=[Microsoft.VisualBasic.Interaction]::InputBox($placePrompt,'SEA CONTROL').Trim()
+  if(!$query){break}
   try {
-   $null=$w.TryStart($true,[TimeSpan]::FromSeconds(4))
-   $pos=$w.Position.Location
-   if(!$pos.IsUnknown -and [math]::Abs($pos.Latitude) -le 85 -and [math]::Abs($pos.Longitude) -le 180){
-    $lat=[math]::Round($pos.Latitude,2); $lon=[math]::Round($pos.Longitude,2); $source='WINDOWS LOCATION'
+   $url='https://geocoding-api.open-meteo.com/v1/search?count=1&language=it&format=json&name='+[uri]::EscapeDataString($query)
+   $result=(Invoke-RestMethod -Uri $url -TimeoutSec 10).results | Select-Object -First 1
+   if($null -eq $result.latitude -or $null -eq $result.longitude -or [math]::Abs($result.latitude) -gt 85 -or [math]::Abs($result.longitude) -gt 180){
+    $placePrompt='Localita non trovata o fuori copertura. Riprova con citta e regione o Paese, oppure annulla.'
+    continue
    }
-  } finally {$w.Stop(); $w.Dispose()}
- } catch {}
+   $label=($result.name,$result.admin1,$result.country | Where-Object {$_} | Select-Object -Unique) -join ', '
+   $answer=[System.Windows.MessageBox]::Show("Caricare la mappa di $label?",'SEA CONTROL','YesNo','Question','Yes')
+   if($answer -ne 'Yes'){continue}
+   $selection=@{latitude=[math]::Round($result.latitude,2);longitude=[math]::Round($result.longitude,2);label=$label}
+   break
+  } catch {
+   $placePrompt='Il servizio di ricerca non risponde. Riprova oppure annulla per usare Catania.'
+  }
+ }
+ [IO.Directory]::CreateDirectory((Split-Path -Parent $locationPath)) | Out-Null
+ $selection | ConvertTo-Json -Compress | Set-Content -LiteralPath $locationPath -Encoding UTF8
 }
+try {
+ $selection=Get-Content -LiteralPath $locationPath -Raw -Encoding UTF8 | ConvertFrom-Json
+ if($null -ne $selection.latitude -and $null -ne $selection.longitude -and [math]::Abs($selection.latitude) -le 85 -and [math]::Abs($selection.longitude) -le 180){
+  $lat=[double]$selection.latitude
+  $lon=[double]$selection.longitude
+  $source=([string]$selection.label) -replace '[\r\n|#\[\]]',''
+ }
+} catch {}
 $latS=$lat.ToString('F2',$c); $lonS=$lon.ToString('F2',$c)
 $map='satellite-v2-200-'+$latS+'-'+$lonS+'.png'
 $mapPath=Join-Path $dir $map
@@ -73,18 +80,5 @@ if(!(Test-Path -LiteralPath $mapPath)){
  } catch { $_.Exception.Message | Set-Content (Join-Path $dir 'map-error.txt'); $map='NONE' }
 }
 $meta='CENTER|'+$latS+'|'+$lonS+'|'+$source+'|'+$map
-try {
- $r=Invoke-RestMethod ('https://opendata.adsb.fi/api/v3/lat/'+$latS+'/lon/'+$lonS+'/dist/109') -TimeoutSec 10
- $rows=@(('ADS-B '+(Get-Date -Format 'HH:mm:ss')),$meta)
- foreach($a in $r.ac){
-  if($null -eq $a.lat -or $null -eq $a.lon -or $a.seen_pos -gt 90){continue}
-  $id=([string]$a.flight).Trim()
-  if(!$id){$id=[string]$a.hex}
-  $id=$id -replace '[^A-Za-z0-9-]',''
-  $t=if($null -ne $a.track){[double]$a.track}else{0}
-  $alt=if($a.alt_baro -eq 'ground'){'GND'}elseif($null -ne $a.alt_baro){'FL'+[math]::Round([double]$a.alt_baro/100)}else{'---'}
-  $rows+=($id+'|'+([double]$a.lat).ToString($c)+'|'+([double]$a.lon).ToString($c)+'|'+$t.ToString($c)+'|'+$alt)
- }
-} catch { $rows=@(('ADS-B OFFLINE: '+(Get-Date -Format HH:mm:ss)),$meta); $_.Exception.Message | Set-Content (Join-Path $dir 'error.txt') }
-$rows | Set-Content (Join-Path $dir 'traffic.tmp') -Encoding ASCII
-Move-Item -Force (Join-Path $dir 'traffic.tmp') (Join-Path $dir 'traffic.tsv')
+$meta | Set-Content (Join-Path $dir 'center.tmp') -Encoding UTF8
+Move-Item -Force (Join-Path $dir 'center.tmp') (Join-Path $dir 'center.tsv')

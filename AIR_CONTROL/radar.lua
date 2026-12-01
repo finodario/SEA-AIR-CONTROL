@@ -1,4 +1,4 @@
-local dir,last,rotation,tick,planes,ships
+local dir,last,rotation,tick,ships,nextAIS
 local lat,lon=37.50,15.08
 local scale=270/200
 local function set(m,k,v) SKIN:Bang('!SetOption',m,k,tostring(v)) end
@@ -6,28 +6,18 @@ local function xy(la,lo)
  local delta=(lo-lon+180)%360-180
  return 320+delta*111.2*math.cos(math.rad(lat))*scale,345-(la-lat)*111.2*scale
 end
-local function marker(id,la,lo)
- local x,y=xy(la,lo)
- if (x-320)^2+(y-345)^2<=270^2 then
-  set(id..'Dot','X',math.floor(x-5));set(id..'Dot','Y',math.floor(y-5))
-  set(id..'Text','X',math.floor(x+6));set(id..'Text','Y',math.floor(y+7))
-  SKIN:Bang('!ShowMeter',id..'Dot');SKIN:Bang('!ShowMeter',id..'Text')
- else SKIN:Bang('!HideMeter',id..'Dot');SKIN:Bang('!HideMeter',id..'Text') end
-end
 function Initialize()
  dir=SKIN:GetVariable('CURRENTPATH')
  last=''
  rotation=SKIN:GetMeasure('Rotation')
  tick=0
- planes={}
 end
-local function readTraffic()
- local f=io.open(dir..'traffic.tsv','r')
+local function readCenter()
+ local f=io.open(dir..'center.tsv','r')
  if not f then return end
  local data=f:read('*a'); f:close()
  if data==last then return end
  last=data
- local head=data:match('^[^\r\n]+') or 'ADS-B'
  local la,lo,source,map=data:match('CENTER|([%d%.%-]+)|([%d%.%-]+)|([^|\r\n]+)|([^\r\n]+)')
  if not la then return end
  lat=tonumber(la);lon=tonumber(lo)
@@ -35,28 +25,6 @@ local function readTraffic()
  if map~='NONE' then
   set('Satellite','ImageName',dir..map);SKIN:Bang('!ShowMeter','Satellite')
  else SKIN:Bang('!HideMeter','Satellite') end
- marker('LICC',37.4668,15.0664)
- marker('LICB',36.9946,14.6072)
- marker('LICR',38.0712,15.6516)
- marker('LICJ',38.181944,13.099444)
- marker('LMML',35.8575,14.4775)
- planes={}
- for id,la,lo,tr,alt in data:gmatch('([%w-]+)|([%d%.%-]+)|([%d%.%-]+)|([%d%.%-]+)|([%w-]+)') do
-  local x,y=xy(tonumber(la),tonumber(lo))
-  if (x-320)^2+(y-345)^2<270^2 and #planes<40 then
-   local n=#planes+1
-   local p='Plane'..n
-   local l='Flight'..n
-   local a=math.atan2(x-320,345-y)/(2*math.pi)%1
-   planes[n]={p=p,l=l,tr=tr,a=a,level=-1}
-   set(p,'X',math.floor(x-10));set(p,'Y',math.floor(y-10))
-   set(l,'X',math.min(550,math.floor(x+12)));set(l,'Y',math.floor(y-8))
-   set(l,'Text',id..' '..alt)
-   SKIN:Bang('!ShowMeter',p);SKIN:Bang('!ShowMeter',l)
-  end
- end
- for i=#planes+1,40 do SKIN:Bang('!HideMeter','Plane'..i);SKIN:Bang('!HideMeter','Flight'..i) end
- set('Status','Text',head..'  |  '..#planes..' AIRCRAFT')
 end
 local function readShips()
  ships={}
@@ -89,23 +57,15 @@ end
 
 function Update()
  tick=tick+1
- if tick==1 or tick%10==0 then readTraffic(); readShips() end
- local phase=rotation:GetValue()
- for _,v in ipairs(planes) do
-  local age=(phase-v.a)%1*8
-  local q=math.max(0,1-age/1.5)
-  local level=math.floor(q*8+0.5)
-  if level~=v.level then
-   v.level=level
-   q=level/8
-   local r=math.floor(132+123*q)
-   local b=math.floor(180+75*q)
-   set(v.p,'Shape','Path PlanePath | Fill Color '..r..',255,'..b..' | StrokeWidth 0 | Rotate '..v.tr..',10,10')
-   set(v.p,'Shape2','Ellipse 10,10,12 | Fill Color 120,255,160,'..math.floor(40*q)..' | Stroke Color 185,255,205,'..math.floor(200*q)..' | StrokeWidth 1.5')
-   set(v.l,'FontColor',math.floor(180+75*q)..',255,'..math.floor(211+44*q))
-   set(v.l,'SolidColor','3,'..math.floor(15+70*q)..','..math.floor(11+25*q)..',190')
+ if tick==1 or tick%10==0 then
+  readCenter()
+  if last~='' and (not nextAIS or tick>=nextAIS) then
+   SKIN:Bang('!CommandMeasure','AISFetch','Run')
+   nextAIS=tick+600
   end
+  readShips()
  end
+ local phase=rotation:GetValue()
  for _,v in ipairs(ships) do
   local age=(phase-v.a)%1*8
   local level=math.floor(math.max(0,1-age/1.5)*8+0.5)
@@ -126,5 +86,5 @@ function Update()
   end
  end
 
- return #planes
+ return #ships
 end

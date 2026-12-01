@@ -32,7 +32,7 @@ try:
 except (OSError,ValueError): pass
 def center():
     try:
-        for line in (root/'traffic.tsv').read_text(encoding='ascii').splitlines():
+        for line in (root/'center.tsv').read_text(encoding='utf-8-sig').splitlines():
             if line.startswith('CENTER|'):
                 _,la,lo,*_=line.split('|');return float(la),float(lo)
     except (OSError,ValueError): pass

@@ -35,3 +35,5 @@ Aggiorna la skin dopo aver salvato la chiave. Windows DPAPI lega il file all’u
 All’avvio, scrivi una città ed eventualmente la regione o il Paese, per esempio **Genova, Italia**. La skin cerca il nome con [Open-Meteo](https://open-meteo.com/en/docs/geocoding-api) e chiede di confermare la località trovata. Se annulli, mostra Catania. La scelta resta nel profilo Windows in %LOCALAPPDATA%\SEA-AIR-CONTROL\map-location.json. Per scegliere una nuova zona, elimina quel file e aggiorna la skin.
 
 La mappa satellitare di Esri World Imagery, gli aerei di [adsb.fi](https://adsb.fi/) e le navi di [AISstream](https://aisstream.io/) sono centrati sulla stessa località, con un raggio di 200 km. Le immagini restano nella cache locale.
+
+Con il pulsante **+** sullo Stretto di Messina si apre il dettaglio da 30 km. **Torna a 200 km** ripristina la vista generale. Il pulsante compare quando la mappa caricata contiene il dettaglio dello Stretto.

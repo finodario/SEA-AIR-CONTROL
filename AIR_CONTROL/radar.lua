@@ -1,11 +1,72 @@
 local dir,last,rotation,tick,ships,nextAIS,planes
 local lat,lon=37.50,15.08
 local scale=270/200
+local detail_size=81  -- 60 km of the 540-pixel overview.
+local strait_lat,strait_lon=38.22,15.62
+local map_name,source_name='NONE',''
+local zoom_left,zoom_top
+local view_changed=false
 local function set(m,k,v) SKIN:Bang('!SetOption',m,k,tostring(v)) end
-local function xy(la,lo)
+local function overviewXY(la,lo)
  local delta=(lo-lon+180)%360-180
  return 320+delta*111.2*math.cos(math.rad(lat))*scale,345-(la-lat)*111.2*scale
 end
+local function xy(la,lo)
+ local x,y=overviewXY(la,lo)
+ if not zoom_left then return x,y end
+ local factor=540/detail_size
+ return 50+(x-50-zoom_left)*factor,75+(y-75-zoom_top)*factor
+end
+local function straitCrop()
+ local x,y=overviewXY(strait_lat,strait_lon)
+ local left=math.floor(x-50-detail_size/2+0.5)
+ local top=math.floor(y-75-detail_size/2+0.5)
+ -- The overview is circular. Require all four crop corners inside it.
+ local far_x=math.max(math.abs(left-270),math.abs(left+detail_size-270))
+ local far_y=math.max(math.abs(top-270),math.abs(top+detail_size-270))
+ if map_name=='NONE' or far_x^2+far_y^2>269^2 then return end
+ return left,top,x,y
+end
+local function applyMapView()
+ local left,top,x,y=straitCrop()
+ if zoom_left and left then
+  zoom_left,zoom_top=left,top
+  set('DetailSatellite','ImageName',dir..map_name)
+  set('DetailSatellite','ImageCrop',string.format('%d,%d,%d,%d,1',left,top,detail_size,detail_size))
+  set('Subtitle','Text','STRETTO DI MESSINA / 30 KM')
+  SKIN:Bang('!HideMeter','Satellite')
+  SKIN:Bang('!HideMeter','StraitZoom')
+  SKIN:Bang('!ShowMeter','DetailSatellite')
+  SKIN:Bang('!ShowMeter','ZoomBack')
+ else
+  zoom_left,zoom_top=nil,nil
+  set('Subtitle','Text',string.format('%.2f, %.2f / 200 KM / %s',lat,lon,source_name))
+  SKIN:Bang('!HideMeter','DetailSatellite')
+  SKIN:Bang('!HideMeter','ZoomBack')
+  if map_name~='NONE' then
+   set('Satellite','ImageName',dir..map_name)
+   SKIN:Bang('!ShowMeter','Satellite')
+  else SKIN:Bang('!HideMeter','Satellite') end
+  if left then
+   set('StraitZoom','X',math.floor(x-11))
+   set('StraitZoom','Y',math.floor(y-11))
+   SKIN:Bang('!ShowMeter','StraitZoom')
+  else SKIN:Bang('!HideMeter','StraitZoom') end
+ end
+end
+function ZoomStrait()
+ local left,top=straitCrop()
+ if not left then return end
+ zoom_left,zoom_top=left,top
+ view_changed=true
+ applyMapView()
+end
+function ResetZoom()
+ zoom_left,zoom_top=nil,nil
+ view_changed=true
+ applyMapView()
+end
+
 function Initialize()
  dir=SKIN:GetVariable('CURRENTPATH')
  last=''
@@ -17,14 +78,12 @@ local function readCenter()
  if not f then return end
  local data=f:read('*a'); f:close()
  if data==last then return end
- last=data
  local la,lo,source,map=data:match('CENTER|([%d%.%-]+)|([%d%.%-]+)|([^|\r\n]+)|([^\r\n]+)')
  if not la then return end
- lat=tonumber(la);lon=tonumber(lo)
- set('Subtitle','Text',string.format('%.2f, %.2f / 200 KM / %s',lat,lon,source))
- if map~='NONE' then
-  set('Satellite','ImageName',dir..map);SKIN:Bang('!ShowMeter','Satellite')
- else SKIN:Bang('!HideMeter','Satellite') end
+ last=data
+ lat,lon=tonumber(la),tonumber(lo)
+ map_name,source_name=map,source
+ applyMapView()
 end
 local function readAircraft()
  local f=io.open(dir..'air.tsv','r')
@@ -139,7 +198,8 @@ end
 
 function Update()
  tick=tick+1
- if tick==1 or tick%10==0 then
+ if view_changed or tick==1 or tick%10==0 then
+  view_changed=false
   readCenter()
   if last~='' and (not nextAIS or tick>=nextAIS) then
    SKIN:Bang('!CommandMeasure','AISFetch','Run')

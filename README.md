@@ -25,6 +25,8 @@ Aggiorna la skin dopo aver salvato la chiave. Windows DPAPI lega il file all’u
 
 ## Posizione e dati
 
+Al primo avvio, SEA & AIR CONTROL chiede se può usare la posizione di Windows. Con **Sì**, il radar prova a caricare la mappa della zona. Con **No**, carica la mappa di Catania. La scelta è salvata per l’utente Windows in %LOCALAPPDATA%\SEA-AIR-CONTROL\location-choice.txt. Per far comparire di nuovo la domanda, elimina quel file e aggiorna la skin.
+
 Il centro predefinito è Catania (37.50 N, 15.08 E). Quando Windows fornisce la posizione del PC, la skin centra la mappa e il traffico sulle coordinate arrotondate a due decimali, anche fuori dalla Sicilia. Il raggio è di 200 km, con latitudini supportate da 85° S a 85° N. Quando Windows non fornisce una posizione valida, la skin mostra CATANIA FALLBACK.
 
 La skin invia il centro del radar ad ADS-B e al servizio cartografico per richiedere i dati della zona. Con AIS attivo, invia ad AISstream il rettangolo geografico della sottoscrizione. Le fonti sono [adsb.fi](https://adsb.fi/), [AISstream](https://aisstream.io/) ed Esri World Imagery. Le immagini restano nella cache locale e sono soggette alle condizioni dei rispettivi fornitori.

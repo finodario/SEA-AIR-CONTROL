@@ -2,17 +2,35 @@ param([string]$dir)
 $ErrorActionPreference='Stop'
 $c=[Globalization.CultureInfo]::InvariantCulture
 $lat=37.50; $lon=15.08; $source='CATANIA FALLBACK'
+$choicePath=Join-Path $env:LOCALAPPDATA 'SEA-AIR-CONTROL\location-choice.txt'
+$choice='deny'
 try {
- Add-Type -AssemblyName System.Device
- $w=New-Object System.Device.Location.GeoCoordinateWatcher ([System.Device.Location.GeoPositionAccuracy]::Default)
+ if(Test-Path -LiteralPath $choicePath){
+  $choice=[IO.File]::ReadAllText($choicePath).Trim()
+ } else {
+  Add-Type -AssemblyName PresentationFramework
+  $message='Vuoi usare la posizione di Windows per centrare la mappa del radar?' + [Environment]::NewLine + [Environment]::NewLine +
+   'Con Si, le coordinate arrotondate saranno usate per richiedere la mappa e i dati di traffico locali. Con No, vedrai la mappa di Catania.'
+  $answer=[System.Windows.MessageBox]::Show($message,'SEA & AIR CONTROL','YesNo','Question','No')
+  $choice=if($answer -eq 'Yes'){'allow'}else{'deny'}
+  [IO.Directory]::CreateDirectory((Split-Path -Parent $choicePath)) | Out-Null
+  [IO.File]::WriteAllText($choicePath,$choice)
+ }
+} catch { $choice='deny' }
+
+if($choice -eq 'allow'){
  try {
-  $null=$w.TryStart($true,[TimeSpan]::FromSeconds(4))
-  $pos=$w.Position.Location
-  if(!$pos.IsUnknown -and [math]::Abs($pos.Latitude) -le 85 -and [math]::Abs($pos.Longitude) -le 180){
-   $lat=[math]::Round($pos.Latitude,2); $lon=[math]::Round($pos.Longitude,2); $source='WINDOWS LOCATION'
-  }
- } finally {$w.Stop(); $w.Dispose()}
-} catch {}
+  Add-Type -AssemblyName System.Device
+  $w=New-Object System.Device.Location.GeoCoordinateWatcher ([System.Device.Location.GeoPositionAccuracy]::Default)
+  try {
+   $null=$w.TryStart($true,[TimeSpan]::FromSeconds(4))
+   $pos=$w.Position.Location
+   if(!$pos.IsUnknown -and [math]::Abs($pos.Latitude) -le 85 -and [math]::Abs($pos.Longitude) -le 180){
+    $lat=[math]::Round($pos.Latitude,2); $lon=[math]::Round($pos.Longitude,2); $source='WINDOWS LOCATION'
+   }
+  } finally {$w.Stop(); $w.Dispose()}
+ } catch {}
+}
 $latS=$lat.ToString('F2',$c); $lonS=$lon.ToString('F2',$c)
 $map='satellite-v2-200-'+$latS+'-'+$lonS+'.png'
 $mapPath=Join-Path $dir $map

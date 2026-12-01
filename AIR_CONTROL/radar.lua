@@ -1,4 +1,4 @@
-local dir,last,rotation,tick,ships,nextAIS
+local dir,last,rotation,tick,ships,nextAIS,planes
 local lat,lon=37.50,15.08
 local scale=270/200
 local function set(m,k,v) SKIN:Bang('!SetOption',m,k,tostring(v)) end
@@ -25,6 +25,34 @@ local function readCenter()
  if map~='NONE' then
   set('Satellite','ImageName',dir..map);SKIN:Bang('!ShowMeter','Satellite')
  else SKIN:Bang('!HideMeter','Satellite') end
+end
+local function readAircraft()
+ local f=io.open(dir..'air.tsv','r')
+ local data=''
+ if f then data=f:read('*a'); f:close() end
+ local la,lo,checked,head=data:match('^AIR|([%d%.%-]+)|([%d%.%-]+)|(%d+)[\r\n]+([^\r\n]+)')
+ local now=os.time()
+ local current=la and tonumber(la)==lat and tonumber(lo)==lon
+ local fresh=current and now-tonumber(checked)<=120
+ planes={}
+ if fresh then
+  for id,a,b,tr,alt,seen in data:gmatch('([%w-]+)|([%d%.%-]+)|([%d%.%-]+)|([%d%.%-]+)|([%w-]+)|(%d+)') do
+   local x,y=xy(tonumber(a),tonumber(b))
+   if now-tonumber(seen)<=120 and (x-320)^2+(y-345)^2<=270^2 and #planes<40 then
+    local n=#planes+1
+    local p='Plane'..n
+    local l='Flight'..n
+    planes[n]={p=p,l=l,tr=tr,a=math.atan2(x-320,345-y)/(2*math.pi)%1,level=-1}
+    set(p,'X',math.floor(x-10));set(p,'Y',math.floor(y-10))
+    set(l,'X',math.min(550,math.floor(x+12)));set(l,'Y',math.floor(y-8))
+    set(l,'Text',id..' '..alt)
+    SKIN:Bang('!ShowMeter',p);SKIN:Bang('!ShowMeter',l)
+   end
+  end
+ end
+ for i=#planes+1,40 do SKIN:Bang('!HideMeter','Plane'..i);SKIN:Bang('!HideMeter','Flight'..i) end
+ local status=fresh and head or (current and 'ADS-B STALE' or 'ADS-B WAITING')
+ set('AirStatus','Text',status..' | '..#planes..' AIRCRAFT')
 end
 local function readShips()
  ships={}
@@ -63,9 +91,25 @@ function Update()
    SKIN:Bang('!CommandMeasure','AISFetch','Run')
    nextAIS=tick+600
   end
+  readAircraft()
   readShips()
  end
  local phase=rotation:GetValue()
+ for _,v in ipairs(planes) do
+  local age=(phase-v.a)%1*8
+  local q=math.max(0,1-age/1.5)
+  local level=math.floor(q*8+0.5)
+  if level~=v.level then
+   v.level=level
+   q=level/8
+   local r=math.floor(132+123*q)
+   local b=math.floor(180+75*q)
+   set(v.p,'Shape','Path PlanePath | Fill Color '..r..',255,'..b..' | StrokeWidth 0 | Rotate '..v.tr..',10,10')
+   set(v.p,'Shape2','Ellipse 10,10,12 | Fill Color 120,255,160,'..math.floor(40*q)..' | Stroke Color 185,255,205,'..math.floor(200*q)..' | StrokeWidth 1.5')
+   set(v.l,'FontColor',math.floor(180+75*q)..',255,'..math.floor(211+44*q))
+   set(v.l,'SolidColor','3,'..math.floor(15+70*q)..','..math.floor(11+25*q)..',190')
+  end
+ end
  for _,v in ipairs(ships) do
   local age=(phase-v.a)%1*8
   local level=math.floor(math.max(0,1-age/1.5)*8+0.5)
@@ -86,5 +130,5 @@ function Update()
   end
  end
 
- return #ships
+ return #ships+#planes
 end

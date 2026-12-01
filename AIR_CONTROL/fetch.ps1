@@ -9,7 +9,7 @@ if(!(Test-Path -LiteralPath $locationPath)){
  $placePrompt='Scrivi una citta, eventualmente seguita da regione o Paese (es. Genova, Italia). Il nome verra cercato con Open-Meteo. Annulla per usare Catania.'
  $selection=@{latitude=$lat;longitude=$lon;label=$source}
  while($true){
-  $query=[Microsoft.VisualBasic.Interaction]::InputBox($placePrompt,'SEA CONTROL').Trim()
+  $query=[Microsoft.VisualBasic.Interaction]::InputBox($placePrompt,'SEA & AIR CONTROL').Trim()
   if(!$query){break}
   try {
    $url='https://geocoding-api.open-meteo.com/v1/search?count=1&language=it&format=json&name='+[uri]::EscapeDataString($query)
@@ -19,7 +19,7 @@ if(!(Test-Path -LiteralPath $locationPath)){
     continue
    }
    $label=($result.name,$result.admin1,$result.country | Where-Object {$_} | Select-Object -Unique) -join ', '
-   $answer=[System.Windows.MessageBox]::Show("Caricare la mappa di $label?",'SEA CONTROL','YesNo','Question','Yes')
+   $answer=[System.Windows.MessageBox]::Show("Caricare la mappa di $label?",'SEA & AIR CONTROL','YesNo','Question','Yes')
    if($answer -ne 'Yes'){continue}
    $selection=@{latitude=[math]::Round($result.latitude,2);longitude=[math]::Round($result.longitude,2);label=$label}
    break
@@ -82,3 +82,27 @@ if(!(Test-Path -LiteralPath $mapPath)){
 $meta='CENTER|'+$latS+'|'+$lonS+'|'+$source+'|'+$map
 $meta | Set-Content (Join-Path $dir 'center.tmp') -Encoding UTF8
 Move-Item -Force (Join-Path $dir 'center.tmp') (Join-Path $dir 'center.tsv')
+
+# Keep aircraft output separate so an ADS-B failure never blocks the map or AIS.
+$header='AIR|'+$latS+'|'+$lonS+'|'
+try {
+ $aircraft=Invoke-RestMethod -Uri ('https://opendata.adsb.fi/api/v3/lat/'+$latS+'/lon/'+$lonS+'/dist/109') -TimeoutSec 10
+ $checked=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+ $rows=@(($header+$checked), ('ADS-B '+(Get-Date -Format 'HH:mm:ss')))
+ foreach($aircraftPosition in $aircraft.ac){
+  if($null -eq $aircraftPosition.lat -or $null -eq $aircraftPosition.lon -or $null -eq $aircraftPosition.seen_pos -or $aircraftPosition.seen_pos -gt 90){continue}
+  $id=([string]$aircraftPosition.flight).Trim() -replace '[^A-Za-z0-9-]',''
+  if(!$id){$id=([string]$aircraftPosition.hex) -replace '[^A-Za-z0-9-]',''}
+  if(!$id){continue}
+  $track=[double]$aircraftPosition.track
+  $altitude=if($aircraftPosition.alt_baro -eq 'ground'){'GND'}
+            elseif($null -ne $aircraftPosition.alt_baro){'FL'+[math]::Round([double]$aircraftPosition.alt_baro/100)}
+            else {'---'}
+  $seen=$checked-[long][math]::Ceiling([double]$aircraftPosition.seen_pos)
+  $rows+=($id+'|'+([double]$aircraftPosition.lat).ToString($c)+'|'+([double]$aircraftPosition.lon).ToString($c)+'|'+$track.ToString($c)+'|'+$altitude+'|'+$seen)
+ }
+} catch {
+ $rows=@(($header+[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()),('ADS-B OFFLINE '+(Get-Date -Format 'HH:mm:ss')))
+}
+$rows | Set-Content (Join-Path $dir 'air.tmp') -Encoding ASCII
+Move-Item -Force (Join-Path $dir 'air.tmp') (Join-Path $dir 'air.tsv')

@@ -42,11 +42,9 @@ local function readAircraft()
     local n=#planes+1
     local p='Plane'..n
     local l='Flight'..n
-    planes[n]={p=p,l=l,tr=tr,a=math.atan2(x-320,345-y)/(2*math.pi)%1,level=-1}
+    planes[n]={p=p,l=l,tr=tr,x=x,y=y,label=id..' '..alt,a=math.atan2(x-320,345-y)/(2*math.pi)%1,level=-1}
     set(p,'X',math.floor(x-10));set(p,'Y',math.floor(y-10))
-    set(l,'X',math.min(550,math.floor(x+12)));set(l,'Y',math.floor(y-8))
-    set(l,'Text',id..' '..alt)
-    SKIN:Bang('!ShowMeter',p);SKIN:Bang('!ShowMeter',l)
+    SKIN:Bang('!ShowMeter',p)
    end
   end
  end
@@ -69,18 +67,74 @@ local function readShips()
     local s='Ship'..count;local n='ShipName'..count
     local old=os.time()-tonumber(seen)>300
     if old then stale=stale+1 end
-    ships[count]={s=s,n=n,h=h,old=old,a=math.atan2(x-320,345-y)/(2*math.pi)%1,level=-1}
+    ships[count]={s=s,n=n,h=h,old=old,x=x,y=y,label=name..(old and ' [OLD]' or ''),a=math.atan2(x-320,345-y)/(2*math.pi)%1,level=-1}
     set(s,'X',math.floor(x-7));set(s,'Y',math.floor(y-7))
     set(s,'Shape','Path Hull | Fill Color '..(old and '90,125,145' or '80,200,255')..' | Stroke Color 15,70,100 | StrokeWidth 1 | Rotate '..h..',7,7')
-    set(n,'X',math.min(530,math.floor(x+8)));set(n,'Y',math.floor(y+2))
-    set(n,'Text',name..(old and ' [OLD]' or ''))
     set(n,'FontColor',old and '125,155,170' or '100,215,255')
-    SKIN:Bang('!ShowMeter',s);SKIN:Bang('!ShowMeter',n)
+    SKIN:Bang('!ShowMeter',s)
    end
   end
  end
  for i=count+1,80 do SKIN:Bang('!HideMeter','Ship'..i);SKIN:Bang('!HideMeter','ShipName'..i) end
  set('ShipStatus','Text',head..' | '..count..' SHIPS ('..stale..' OLD)')
+end
+
+local label_height, label_gap, marker_radius = 17, 3, 13
+local label_offsets = {0, -20, 20, -40, 40}
+
+local function labelFits(x,y,width,occupied)
+ if x<22 or y<75 or x+width>618 or y+label_height>616 then return false end
+ for _,box in ipairs(occupied) do
+  if x<box.right+label_gap and x+width+label_gap>box.left
+   and y<box.bottom+label_gap and y+label_height+label_gap>box.top then
+   return false
+  end
+ end
+ return true
+end
+
+local function layoutLabels()
+ local occupied,targets={},{}
+ -- Both traffic sources share one set of occupied rectangles.
+ for _,group in ipairs({planes,ships}) do
+  for _,target in ipairs(group) do
+   targets[#targets+1]=target
+   occupied[#occupied+1]={left=target.x-marker_radius,right=target.x+marker_radius,
+    top=target.y-marker_radius,bottom=target.y+marker_radius}
+  end
+ end
+ table.sort(targets,function(a,b)
+  if a.y~=b.y then return a.y<b.y end
+  if a.x~=b.x then return a.x<b.x end
+  return (a.l or a.n)<(b.l or b.n)
+ end)
+ for _,target in ipairs(targets) do
+  local meter=target.l or target.n
+  local width=math.min(180,#target.label*8+4)
+  local left=math.floor(target.x-marker_radius-label_gap-width)
+  local right=math.ceil(target.x+marker_radius+label_gap)
+  local center=math.floor(target.y-label_height/2)
+  local found_x,found_y
+  for _,offset in ipairs(label_offsets) do
+   local y=center+offset
+   if labelFits(right,y,width,occupied) then
+    found_x,found_y=right,y
+    break
+   elseif labelFits(left,y,width,occupied) then
+    found_x,found_y=left,y
+    break
+   end
+  end
+  if found_x then
+   set(meter,'Text',target.label);set(meter,'W',width)
+   set(meter,'X',found_x);set(meter,'Y',found_y)
+   SKIN:Bang('!ShowMeter',meter)
+   occupied[#occupied+1]={left=found_x,right=found_x+width,
+    top=found_y,bottom=found_y+label_height}
+  else
+   SKIN:Bang('!HideMeter',meter)
+  end
+ end
 end
 
 function Update()
@@ -93,6 +147,7 @@ function Update()
   end
   readAircraft()
   readShips()
+  layoutLabels()
  end
  local phase=rotation:GetValue()
  for _,v in ipairs(planes) do

@@ -3,7 +3,8 @@ local lat,lon=37.50,15.08
 local scale=270/200
 local function set(m,k,v) SKIN:Bang('!SetOption',m,k,tostring(v)) end
 local function xy(la,lo)
- return 320+(lo-lon)*111.2*math.cos(math.rad(lat))*scale,345-(la-lat)*111.2*scale
+ local delta=(lo-lon+180)%360-180
+ return 320+delta*111.2*math.cos(math.rad(lat))*scale,345-(la-lat)*111.2*scale
 end
 local function marker(id,la,lo)
  local x,y=xy(la,lo)
@@ -30,7 +31,7 @@ local function readTraffic()
  local la,lo,source,map=data:match('CENTER|([%d%.%-]+)|([%d%.%-]+)|([^|\r\n]+)|([^\r\n]+)')
  if not la then return end
  lat=tonumber(la);lon=tonumber(lo)
- set('Subtitle','Text','SICILY / ADS-B / 200 KM / '..source)
+ set('Subtitle','Text',string.format('%.2f, %.2f / 200 KM / %s',lat,lon,source))
  if map~='NONE' then
   set('Satellite','ImageName',dir..map);SKIN:Bang('!ShowMeter','Satellite')
  else SKIN:Bang('!HideMeter','Satellite') end

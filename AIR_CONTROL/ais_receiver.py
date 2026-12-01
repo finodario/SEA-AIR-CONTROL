@@ -39,7 +39,15 @@ def center():
     return 37.50,15.08
 def subscription(key,lat,lon):
     dy=200/111.2;dx=200/(111.2*math.cos(math.radians(lat)))
-    return {'APIKey':key,'BoundingBoxes':[[[lat-dy,lon-dx],[lat+dy,lon+dx]]],
+    west, east = lon-dx, lon+dx
+    if west < -180:
+        intervals = [(west+360, 180), (-180, east)]
+    elif east > 180:
+        intervals = [(west, 180), (-180, east-360)]
+    else:
+        intervals = [(west, east)]
+    boxes = [[[lat-dy, left], [lat+dy, right]] for left, right in intervals]
+    return {'APIKey':key,'BoundingBoxes':boxes,
         'FilterMessageTypes':['PositionReport','StandardClassBPositionReport','ExtendedClassBPositionReport','ShipStaticData','StaticDataReport']}
 def ingest(d):
     typ=d.get('MessageType')

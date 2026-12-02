@@ -1,7 +1,8 @@
 local dir,last,rotation,tick,ships,nextAIS,planes
 local lat,lon=37.50,15.08
-local scale=270/200
-local detail_size=81  -- 60 km of the 540-pixel overview.
+local radius=200
+local scale=270/radius
+local detail_size=540*30/radius  -- 60 km of the overview.
 local strait_lat,strait_lon=38.22,15.62
 local map_name,source_name='NONE',''
 local zoom_left,zoom_top
@@ -40,7 +41,7 @@ local function applyMapView()
   SKIN:Bang('!ShowMeter','ZoomBack')
  else
   zoom_left,zoom_top=nil,nil
-  set('Subtitle','Text',string.format('%.2f, %.2f / 200 KM / %s',lat,lon,source_name))
+  set('Subtitle','Text',string.format('%.2f, %.2f / %d KM / %s',lat,lon,radius,source_name))
   SKIN:Bang('!HideMeter','DetailSatellite')
   SKIN:Bang('!HideMeter','ZoomBack')
   if map_name~='NONE' then
@@ -67,6 +68,13 @@ function ResetZoom()
  applyMapView()
 end
 
+function ChangeZone()
+ local f=io.open(dir..'change-zone.request','w')
+ if not f then return end
+ f:write('change'); f:close()
+ SKIN:Bang('!CommandMeasure','Fetch','Run')
+end
+
 function Initialize()
  dir=SKIN:GetVariable('CURRENTPATH')
  last=''
@@ -78,10 +86,18 @@ local function readCenter()
  if not f then return end
  local data=f:read('*a'); f:close()
  if data==last then return end
- local la,lo,source,map=data:match('CENTER|([%d%.%-]+)|([%d%.%-]+)|([^|\r\n]+)|([^\r\n]+)')
+ local la,lo,source,map,rad=data:match('CENTER|([%d%.%-]+)|([%d%.%-]+)|([^|\r\n]+)|([^|\r\n]+)|(%d+)')
  if not la then return end
  last=data
- lat,lon=tonumber(la),tonumber(lo)
+ local newRadius=tonumber(rad)
+ if newRadius~=50 and newRadius~=100 and newRadius~=200 and newRadius~=250 and newRadius~=400 then return end
+ if lat~=tonumber(la) or lon~=tonumber(lo) or radius~=newRadius then
+  zoom_left,zoom_top=nil,nil
+  nextAIS=nil
+ end
+ lat,lon,radius=tonumber(la),tonumber(lo),newRadius
+ scale=270/radius
+ detail_size=math.floor(540*30/radius+0.5)
  map_name,source_name=map,source
  applyMapView()
 end
@@ -89,9 +105,9 @@ local function readAircraft()
  local f=io.open(dir..'air.tsv','r')
  local data=''
  if f then data=f:read('*a'); f:close() end
- local la,lo,checked,head=data:match('^AIR|([%d%.%-]+)|([%d%.%-]+)|(%d+)[\r\n]+([^\r\n]+)')
+ local la,lo,rad,checked,head=data:match('^AIR|([%d%.%-]+)|([%d%.%-]+)|(%d+)|(%d+)[\r\n]+([^\r\n]+)')
  local now=os.time()
- local current=la and tonumber(la)==lat and tonumber(lo)==lon
+ local current=la and tonumber(la)==lat and tonumber(lo)==lon and tonumber(rad)==radius
  local fresh=current and now-tonumber(checked)<=120
  planes={}
  if fresh then
@@ -120,6 +136,10 @@ local function readShips()
  if f then
   local data=f:read('*a'); f:close()
   head=data:match('^[^\r\n]+') or head
+  local a,b,r=data:match('[\r\n]ZONE|([%d%.%-]+)|([%d%.%-]+)|(%d+)')
+  local same=a and tonumber(a)==lat and tonumber(b)==lon and tonumber(r)==radius
+  if not same and head~='AIS KEY REQUIRED' then head='AIS WAITING / ZONE' end
+  if same then
   for id,name,la,lo,h,seen in data:gmatch('(%d+)|([^|\r\n]+)|([%d%.%-]+)|([%d%.%-]+)|([%d%.%-]+)|(%d+)') do
    local x,y=xy(tonumber(la),tonumber(lo))
    if (x-320)^2+(y-345)^2<=270^2 and count<80 and now-tonumber(seen)<120 then
@@ -132,6 +152,7 @@ local function readShips()
     set(s,'ToolTipText',name)
     SKIN:Bang('!ShowMeter',s)
    end
+  end
   end
  end
  for i=count+1,80 do SKIN:Bang('!HideMeter','Ship'..i);SKIN:Bang('!HideMeter','ShipName'..i) end

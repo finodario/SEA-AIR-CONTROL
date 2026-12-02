@@ -11,7 +11,7 @@ Skin Rainmeter per Windows con radar animato, aerei via ADS-B, navi via AIS e ma
 1. Installa [Rainmeter](https://www.rainmeter.net/) su Windows. La skin usa il plugin RunCommand incluso e Windows PowerShell 5.1.
 2. Scarica il progetto con **Code → Download ZIP** da GitHub e decomprimi l’archivio. Copia la cartella **AIR_CONTROL** nella cartella Skins di Rainmeter, di norma **Documenti\Rainmeter\Skins**.
 3. Apri **Gestisci Rainmeter**, fai clic su **Aggiorna tutto**, seleziona **AIR_CONTROL.ini** e premi **Carica**. Se stai aggiornando una versione precedente, sostituisci i file e fai clic su **Aggiorna skin**.
-4. Scrivi la città, ad esempio **Genova, Italia**, e conferma il risultato. La skin centra la mappa sulla città scelta, in un raggio di 200 km. Se annulli, mostra Catania. La città già salvata viene riutilizzata agli avvii successivi.
+4. Scrivi un **CAP** (es. **20121**), un CAP estero con codice Paese (es. **75001 FR**) oppure una città (es. **Genova, Italia**). Scegli il risultato e il raggio. Se annulli al primo avvio, mostra Catania a 200 km. La zona salvata viene riutilizzata agli avvii successivi.
 5. Gli aerei compaiono in verde con identificativo e, se disponibile, livello di volo. Arrivano da [adsb.fi](https://adsb.fi/) e vengono richiesti circa ogni minuto, senza chiave. Le navi compaiono in azzurro dopo aver configurato AISstream.
 
 Le due righe in basso mostrano lo stato dei servizi e il numero di mezzi visibili. **ADS-B OFFLINE** indica una richiesta fallita, **ADS-B STALE** indica che l’ultimo aggiornamento è scaduto. **AIS KEY REQUIRED** indica che manca la chiave. La copertura e i tempi dei dati dipendono dai ricevitori disponibili nella zona.
@@ -32,8 +32,17 @@ Aggiorna la skin dopo aver salvato la chiave. Windows DPAPI lega il file all’u
 
 ## Località e dati
 
-All’avvio, scrivi una città ed eventualmente la regione o il Paese, per esempio **Genova, Italia**. La skin cerca il nome con [Open-Meteo](https://open-meteo.com/en/docs/geocoding-api) e chiede di confermare la località trovata. Se annulli, mostra Catania. La scelta resta nel profilo Windows in %LOCALAPPDATA%\SEA-AIR-CONTROL\map-location.json. Per scegliere una nuova zona, elimina quel file e aggiorna la skin.
+Premi **CAMBIA ZONA** in alto a destra per cercare un nuovo CAP o una città direttamente dalla skin, senza cancellare file o riavviare Rainmeter. Se è in corso un aggiornamento, la richiesta viene gestita al successivo ciclo di aggiornamento (normalmente entro un minuto). Annullando si conserva la zona precedente.
 
-La mappa satellitare di Esri World Imagery, gli aerei di [adsb.fi](https://adsb.fi/) e le navi di [AISstream](https://aisstream.io/) sono centrati sulla stessa località, con un raggio di 200 km. Le immagini restano nella cache locale.
+- CAP a cinque cifre senza Paese: ricerca in Italia (es. 95128, 20121).
+- CAP esteri: aggiungi il codice ISO del Paese (es. 75001 FR, 10115 DE).
+- Città: sono supportate anche ricerche come Genova, Italia.
+- Raggi selezionabili: **50, 100, 200, 250, 400 km** (200 km predefiniti). Il limite di 400 km è compatibile con il massimo ADS-B di 250 miglia nautiche.
 
-Con il pulsante **+** sullo Stretto di Messina si apre il dettaglio da 30 km. **Torna a 200 km** ripristina la vista generale. Il pulsante compare quando la mappa caricata contiene il dettaglio dello Stretto.
+La ricerca usa [Open-Meteo](https://open-meteo.com/en/docs/geocoding-api) e i risultati possono rappresentare il centro della località, non un indirizzo preciso. I CAP e le città dipendono dalla copertura del database. Le impostazioni rimangono in `%LOCALAPPDATA%\SEA-AIR-CONTROL\map-location.json`.
+
+La mappa satellitare Esri World Imagery, gli aerei di [adsb.fi](https://adsb.fi/) e le navi di [AISstream](https://aisstream.io/) vengono aggiornati con le stesse coordinate e lo stesso raggio. La cache delle immagini è separata per zona e raggio. I dati del traffico della zona precedente vengono esclusi mentre si carica quella nuova. Il servizio ADS-B è per uso personale non commerciale; la copertura AIS/ADS-B varia per zona.
+
+Con il pulsante **+** sullo Stretto di Messina si apre il dettaglio da 30 km quando interamente contenuto nella mappa. **Torna alla panoramica** ripristina la vista generale.
+
+**Aggiornamento da una versione precedente:** scarica tutti i file aggiornati insieme. Chiudi Rainmeter e attendi che il vecchio ricevitore AIS si arresti (il suo heartbeat scade dopo circa 180 secondi), poi sostituisci i file e riapri Rainmeter. Non cancellare la chiave AIS locale.

@@ -13,11 +13,12 @@ ships={}
 def active():
     try: return time.time()-heartbeat.stat().st_mtime<180
     except OSError: return False
-def save(status):
+def save(status, loc=None):
+    loc = loc if loc is not None else center()
     now=time.time()
     for m in list(ships):
         if now-ships[m][4]>1800: del ships[m]
-    rows=[status]
+    rows=[status, f'ZONE|{loc[0]:.2f}|{loc[1]:.2f}|{loc[2]}']
     for m,(name,la,lo,h,seen) in ships.items():
         rows.append(f'{m}|{name}|{la:.6f}|{lo:.6f}|{h:.1f}|{seen:.0f}')
     tmp=root/'ships-persistent.tmp'
@@ -25,20 +26,16 @@ def save(status):
         tmp.write_text('\n'.join(rows)+'\n',encoding='utf-8')
         tmp.replace(out)
     except OSError: pass
-try:
-    for row in out.read_text(encoding='utf-8').splitlines()[1:]:
-        m,n,la,lo,h,t=row.split('|')
-        if time.time()-float(t)<1800: ships[m]=(n,float(la),float(lo),float(h),float(t))
-except (OSError,ValueError): pass
 def center():
     try:
         for line in (root/'center.tsv').read_text(encoding='utf-8-sig').splitlines():
             if line.startswith('CENTER|'):
-                _,la,lo,*_=line.split('|');return float(la),float(lo)
+                _,la,lo,_,_,rad=line.split('|'); radius=int(rad)
+                if radius in (50,100,200,250,400): return float(la),float(lo),radius
     except (OSError,ValueError): pass
-    return 37.50,15.08
-def subscription(key,lat,lon):
-    dy=200/111.2;dx=200/(111.2*math.cos(math.radians(lat)))
+    return 37.50,15.08,200
+def subscription(key,lat,lon,radius):
+    dy=radius/111.2;dx=radius/(111.2*math.cos(math.radians(lat)))
     west, east = lon-dx, lon+dx
     if west < -180:
         intervals = [(west+360, 180), (-180, east)]
@@ -72,13 +69,16 @@ def ingest(d):
 key=os.environ.get('AISSTREAM_API_KEY')
 if not key: save('AIS KEY REQUIRED');raise SystemExit(1)
 delay=5
+previous=None
 while active():
-    save('AIS CONNECTING')
+    loc=center()
+    if loc!=previous:
+        ships.clear(); previous=loc; delay=5
+    save('AIS CONNECTING',loc)
     try:
-        loc=center()
         with connect('wss://stream.aisstream.io/v0/stream',open_timeout=25,close_timeout=2,compression=None,ping_interval=20,ping_timeout=20) as ws:
             ws.send(json.dumps(subscription(key,*loc)))
-            save('AIS CONNECTED / WAITING')
+            save('AIS CONNECTED / WAITING',loc)
             last_msg=time.monotonic();last_write=0
             status='AIS CONNECTED / WAITING'
             while active():
@@ -92,11 +92,12 @@ while active():
                     last_msg=time.monotonic()
                     if ingest(d): status='AIS LIVE';delay=5
                 if time.monotonic()-last_write>=2:
-                    save(status);last_write=time.monotonic()
+                    save(status,loc);last_write=time.monotonic()
         delay=5
     except Exception as e:
-        save('AIS RETRY ('+type(e).__name__+')')
+        save('AIS RETRY ('+type(e).__name__+')',loc)
         until=time.monotonic()+delay
-        while active() and time.monotonic()<until:time.sleep(1)
+        while active() and center()==loc and time.monotonic()<until:time.sleep(1)
         delay=min(delay*2,60)
+ships.clear()
 save('AIS STOPPED')

@@ -1,49 +1,71 @@
 param([string]$dir)
 $ErrorActionPreference='Stop'
 $c=[Globalization.CultureInfo]::InvariantCulture
-$lat=37.50; $lon=15.08; $source='CATANIA FALLBACK'
+$lat=37.50; $lon=15.08; $source='CATANIA FALLBACK'; $radius=200
 $locationPath=Join-Path $env:LOCALAPPDATA 'SEA-AIR-CONTROL\map-location.json'
-if(!(Test-Path -LiteralPath $locationPath)){
+$request=Join-Path $dir 'change-zone.request'
+$allowed=@(50,100,200,250,400)
+$selection=@{latitude=$lat;longitude=$lon;label=$source;radius=$radius}
+try {
+ $old=Get-Content -LiteralPath $locationPath -Raw -Encoding UTF8 | ConvertFrom-Json
+ if($null -ne $old.latitude -and $null -ne $old.longitude -and [math]::Abs($old.latitude) -le 85 -and [math]::Abs($old.longitude) -le 180){
+  $selection=@{latitude=[double]$old.latitude;longitude=[double]$old.longitude;label=[string]$old.label;radius=200}
+  if($allowed -contains $old.radius){$selection.radius=[int]$old.radius}
+ }
+} catch {}
+if(!(Test-Path -LiteralPath $locationPath) -or (Test-Path -LiteralPath $request)){
+ Remove-Item -LiteralPath $request -ErrorAction SilentlyContinue
  Add-Type -AssemblyName Microsoft.VisualBasic
  Add-Type -AssemblyName PresentationFramework
- $placePrompt='Scrivi una citta, eventualmente seguita da regione o Paese (es. Genova, Italia). Il nome verra cercato con Open-Meteo. Annulla per usare Catania.'
- $selection=@{latitude=$lat;longitude=$lon;label=$source}
+ $placePrompt="CAP italiano (es. 20121), CAP estero con codice Paese (es. 75001 FR), oppure citta. Annulla per conservare la zona attuale."
  while($true){
-  $query=[Microsoft.VisualBasic.Interaction]::InputBox($placePrompt,'SEA & AIR CONTROL').Trim()
+  $query=[Microsoft.VisualBasic.Interaction]::InputBox($placePrompt,'SEA & AIR CONTROL - ZONA').Trim()
   if(!$query){break}
   try {
-   $url='https://geocoding-api.open-meteo.com/v1/search?count=1&language=it&format=json&name='+[uri]::EscapeDataString($query)
-   $result=(Invoke-RestMethod -Uri $url -TimeoutSec 10).results | Select-Object -First 1
-   if($null -eq $result.latitude -or $null -eq $result.longitude -or [math]::Abs($result.latitude) -gt 85 -or [math]::Abs($result.longitude) -gt 180){
-    $placePrompt='Localita non trovata o fuori copertura. Riprova con citta e regione o Paese, oppure annulla.'
-    continue
+   $country=''
+   if($query -match '^(.+?)\s+([A-Za-z]{2})$'){
+    $query=$Matches[1].Trim(); $country=$Matches[2].ToUpperInvariant()
+   } elseif($query -match '^\d{5}$'){$country='IT'}
+   $url='https://geocoding-api.open-meteo.com/v1/search?count=5&language=it&format=json&name='+[uri]::EscapeDataString($query)
+   if($country){$url+='&countryCode='+$country}
+   $results=@((Invoke-RestMethod -Uri $url -TimeoutSec 10).results | Where-Object {
+    $null -ne $_.latitude -and $null -ne $_.longitude -and [math]::Abs($_.latitude) -le 85 -and [math]::Abs($_.longitude) -le 180
+   })
+   if(!$results.Count){$placePrompt='Localita non trovata. Riprova con CAP e codice Paese o citta; annulla per conservare la zona.';continue}
+   $labels=@($results | ForEach-Object { ($_.name,$_.admin1,$_.country | Where-Object {$_} | Select-Object -Unique) -join ', ' })
+   $choices=for($i=0;$i -lt $results.Count;$i++){ '{0}. {1} ({2:F2}, {3:F2})' -f ($i+1),$labels[$i],$results[$i].latitude,$results[$i].longitude }
+   $choice=[Microsoft.VisualBasic.Interaction]::InputBox(("Scegli il numero della localita:" + [Environment]::NewLine + ($choices -join [Environment]::NewLine)),'SEA & AIR CONTROL - LOCALITA','1').Trim()
+   if(!$choice){break}
+   $number=0
+   if(![int]::TryParse($choice,[ref]$number) -or $number -lt 1 -or $number -gt $results.Count){$placePrompt='Scelta non valida. Inserisci nuovamente CAP o citta.';continue}
+   $result=$results[$number-1]; $label=$labels[$number-1]
+   while($true){
+    $range=[Microsoft.VisualBasic.Interaction]::InputBox('Raggio in km: 50, 100, 200, 250 oppure 400. Annulla per non cambiare zona.','SEA & AIR CONTROL - RAGGIO',[string]$selection.radius).Trim()
+    if(!$range){break}
+    $r=0
+    if([int]::TryParse($range,[ref]$r) -and $allowed -contains $r){
+     $selection=@{latitude=[math]::Round($result.latitude,2);longitude=[math]::Round($result.longitude,2);label=$label;radius=$r}
+     break
+    }
    }
-   $label=($result.name,$result.admin1,$result.country | Where-Object {$_} | Select-Object -Unique) -join ', '
-   $answer=[System.Windows.MessageBox]::Show("Caricare la mappa di $label?",'SEA & AIR CONTROL','YesNo','Question','Yes')
-   if($answer -ne 'Yes'){continue}
-   $selection=@{latitude=[math]::Round($result.latitude,2);longitude=[math]::Round($result.longitude,2);label=$label}
    break
   } catch {
-   $placePrompt='Il servizio di ricerca non risponde. Riprova oppure annulla per usare Catania.'
+   $placePrompt='Il servizio di ricerca non risponde. Riprova oppure annulla per mantenere la zona attuale.'
   }
  }
  [IO.Directory]::CreateDirectory((Split-Path -Parent $locationPath)) | Out-Null
  $selection | ConvertTo-Json -Compress | Set-Content -LiteralPath $locationPath -Encoding UTF8
 }
-try {
- $selection=Get-Content -LiteralPath $locationPath -Raw -Encoding UTF8 | ConvertFrom-Json
- if($null -ne $selection.latitude -and $null -ne $selection.longitude -and [math]::Abs($selection.latitude) -le 85 -and [math]::Abs($selection.longitude) -le 180){
-  $lat=[double]$selection.latitude
-  $lon=[double]$selection.longitude
-  $source=([string]$selection.label) -replace '[\r\n|#\[\]]',''
- }
-} catch {}
+$lat=[double]$selection.latitude; $lon=[double]$selection.longitude
+$radius=[int]$selection.radius
+$source=([string]$selection.label) -replace '[\r\n|#\[\]]',''
+if(!$source){$source='RADAR'}
 $latS=$lat.ToString('F2',$c); $lonS=$lon.ToString('F2',$c)
-$map='satellite-v2-200-'+$latS+'-'+$lonS+'.png'
+$map='satellite-v2-'+$radius+'-'+$latS+'-'+$lonS+'.png'
 $mapPath=Join-Path $dir $map
 if(!(Test-Path -LiteralPath $mapPath)){
  try {
-  $dx=200/(111.2*[math]::Cos($lat*[math]::PI/180)); $dy=200/111.2
+  $dx=$radius/(111.2*[math]::Cos($lat*[math]::PI/180)); $dy=$radius/111.2
   $west=$lon-$dx; $east=$lon+$dx
   $edges=if($west -lt -180){ @($west,-180,$east) }
          elseif($east -gt 180){ @($west,180,$east) }
@@ -79,14 +101,15 @@ if(!(Test-Path -LiteralPath $mapPath)){
   }
  } catch { $_.Exception.Message | Set-Content (Join-Path $dir 'map-error.txt'); $map='NONE' }
 }
-$meta='CENTER|'+$latS+'|'+$lonS+'|'+$source+'|'+$map
+$meta='CENTER|'+$latS+'|'+$lonS+'|'+$source+'|'+$map+'|'+$radius
 $meta | Set-Content (Join-Path $dir 'center.tmp') -Encoding UTF8
 Move-Item -Force (Join-Path $dir 'center.tmp') (Join-Path $dir 'center.tsv')
 
 # Keep aircraft output separate so an ADS-B failure never blocks the map or AIS.
-$header='AIR|'+$latS+'|'+$lonS+'|'
+$header='AIR|'+$latS+'|'+$lonS+'|'+$radius+'|'
+$distanceNM=[int][math]::Ceiling($radius/1.852)
 try {
- $aircraft=Invoke-RestMethod -Uri ('https://opendata.adsb.fi/api/v3/lat/'+$latS+'/lon/'+$lonS+'/dist/109') -TimeoutSec 10
+ $aircraft=Invoke-RestMethod -Uri ('https://opendata.adsb.fi/api/v3/lat/'+$latS+'/lon/'+$lonS+'/dist/'+$distanceNM) -TimeoutSec 10
  $checked=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
  $rows=@(($header+$checked), ('ADS-B '+(Get-Date -Format 'HH:mm:ss')))
  foreach($aircraftPosition in $aircraft.ac){

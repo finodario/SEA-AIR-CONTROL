@@ -13,3 +13,5 @@ map-error.txt
 satellite*.png
 __pycache__/
 *.pyc
+
+change-zone.request

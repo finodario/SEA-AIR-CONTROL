@@ -2,9 +2,11 @@
 
 Skin Rainmeter per Windows con radar animato, aerei via ADS-B, navi via AIS e mappa satellitare.
 
-![Anteprima dimostrativa del radar aeronavale su Catania](docs/radar-aeronavale-demo.jpg)
+![Screenshot del radar Rainmeter con pannello trasparente e mappa satellitare della Sicilia](docs/radar-aeronavale-screenshot.png)
 
-*Anteprima del radar con posizioni di aerei e navi simulate e mappa Natural Earth.*
+*Radar in funzione: pannello trasparente, mappa satellitare al 75% di opacità e traffico ADS-B/AIS al momento della cattura.*
+
+[Anteprima dimostrativa con dati simulati e mappa Natural Earth](docs/radar-aeronavale-demo.jpg)
 
 ## Installazione e primo avvio
 

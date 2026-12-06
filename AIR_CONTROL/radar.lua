@@ -7,6 +7,7 @@ local strait_lat,strait_lon=38.22,15.62
 local map_name,source_name='NONE',''
 local zoom_left,zoom_top
 local view_changed=false
+local scan_label=''
 local function set(m,k,v) SKIN:Bang('!SetOption',m,k,tostring(v)) end
 local function overviewXY(la,lo)
  local delta=(lo-lon+180)%360-180
@@ -68,11 +69,11 @@ function ResetZoom()
  applyMapView()
 end
 
-function ChangeZone()
+function ChangeZone(mode)
  local f=io.open(dir..'change-zone.request','w')
  if not f then return end
- f:write('change'); f:close()
- SKIN:Bang('!CommandMeasure','Fetch','Run')
+ f:write(mode or 'change'); f:close()
+ SKIN:Bang('!CommandMeasure','InteractiveSettings','Run')
 end
 
 function Initialize()
@@ -117,8 +118,9 @@ local function readAircraft()
     local n=#planes+1
     local p='Plane'..n
     local l='Flight'..n
-    planes[n]={p=p,l=l,tr=tr,x=x,y=y,label=id..' '..alt,a=math.atan2(x-320,345-y)/(2*math.pi)%1,level=-1}
+    planes[n]={p=p,l=l,tr=tr,x=x,y=y,label=id..' '..alt,scan='ADS-B '..id,a=math.atan2(x-320,345-y)/(2*math.pi)%1,level=-1}
     set(p,'X',math.floor(x-10));set(p,'Y',math.floor(y-10))
+    set(p,'ToolTipText',id..' '..alt)
     SKIN:Bang('!ShowMeter',p)
    end
   end
@@ -140,16 +142,16 @@ local function readShips()
   local same=a and tonumber(a)==lat and tonumber(b)==lon and tonumber(r)==radius
   if not same and head~='AIS KEY REQUIRED' then head='AIS WAITING / ZONE' end
   if same then
-  for id,name,la,lo,h,seen in data:gmatch('(%d+)|([^|\r\n]+)|([%d%.%-]+)|([%d%.%-]+)|([%d%.%-]+)|(%d+)') do
+  for id,name,la,lo,h,seen in data:gmatch('(%d+)|([^|\r\n]+)|([%d%.%-]+)|([%d%.%-]+)|([%d%.%-]*)|(%d+)') do
    local x,y=xy(tonumber(la),tonumber(lo))
    if (x-320)^2+(y-345)^2<=270^2 and count<80 and now-tonumber(seen)<120 then
     count=count+1
     local s='Ship'..count;local n='ShipName'..count
-    ships[count]={s=s,n=n,h=h,seen=tonumber(seen),x=x,y=y,label=name,a=math.atan2(x-320,345-y)/(2*math.pi)%1,level=-1}
+    ships[count]={s=s,n=n,h=h,seen=tonumber(seen),x=x,y=y,label=name,scan='AIS '..name..' / '..id,a=math.atan2(x-320,345-y)/(2*math.pi)%1,level=-1}
     set(s,'X',math.floor(x-7));set(s,'Y',math.floor(y-7))
-    set(s,'Shape','Path Hull | Fill Color 80,200,255 | Stroke Color 15,70,100 | StrokeWidth 1 | Rotate '..h..',7,7')
+
     set(n,'FontColor','100,215,255')
-    set(s,'ToolTipText',name)
+    set(s,'ToolTipText',name..' / MMSI '..id)
     SKIN:Bang('!ShowMeter',s)
    end
   end
@@ -235,6 +237,20 @@ function Update()
   layoutLabels()
  end
  local phase=rotation:GetValue()
+ local selected, nearest
+ for _,group in ipairs({planes,ships}) do
+  for _,target in ipairs(group) do
+   local age=(phase-target.a)%1*8
+   if age<1.5 and (not nearest or age<nearest) then
+    selected,nearest=target.scan,age
+   end
+  end
+ end
+ local label=selected or ''
+ if label~=scan_label then
+  scan_label=label
+  set('ScanTarget','Text',label)
+ end
  for _,v in ipairs(planes) do
   local age=(phase-v.a)%1*8
   local q=math.max(0,1-age/1.5)
@@ -262,7 +278,9 @@ function Update()
    local g=math.floor(baseG+(peakG-baseG)*q)
    local b=math.floor(baseB+(peakB-baseB)*q)
    local alpha=math.floor(235*q)
-   set(v.s,'Shape','Path Hull | Fill Color '..r..','..g..','..b..' | Stroke Color 15,70,100 | StrokeWidth 1 | Rotate '..v.h..',7,7')
+   local fill=' | Fill Color '..r..','..g..','..b..' | Stroke Color 15,70,100 | StrokeWidth 1'
+   local shape=v.h=='' and ('Ellipse 7,7,5'..fill) or ('Path Hull'..fill..' | Rotate '..v.h..',7,7')
+   set(v.s,'Shape',shape)
    set(v.s,'Shape2','Ellipse 7,7,11 | Fill Color 80,200,255,'..math.floor(alpha/5)..' | Stroke Color 120,225,255,'..alpha..' | StrokeWidth 1.5')
    set(v.n,'FontColor',r..','..g..','..b)
    set(v.n,'SolidColor','3,'..math.floor(15+35*q)..','..math.floor(11+60*q)..',190')

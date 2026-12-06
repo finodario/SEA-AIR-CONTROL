@@ -20,7 +20,8 @@ def save(status, loc=None):
         if now-ships[m][4]>1800: del ships[m]
     rows=[status, f'ZONE|{loc[0]:.2f}|{loc[1]:.2f}|{loc[2]}']
     for m,(name,la,lo,h,seen) in ships.items():
-        rows.append(f'{m}|{name}|{la:.6f}|{lo:.6f}|{h:.1f}|{seen:.0f}')
+        heading='' if h is None else format(h, '.1f')
+        rows.append(f'{m}|{name}|{la:.6f}|{lo:.6f}|{heading}|{seen:.0f}')
     tmp=root/'ships-persistent.tmp'
     try:
         tmp.write_text('\n'.join(rows)+'\n',encoding='utf-8')
@@ -58,12 +59,12 @@ def ingest(d):
     name=name or (old[0] if old else m)
     if typ not in ('PositionReport','StandardClassBPositionReport','ExtendedClassBPositionReport'):
         if old: ships[m]=(name,*old[1:])
-        return bool(old)
+        return False
     la=meta.get('Latitude',msg.get('Latitude'));lo=meta.get('Longitude',msg.get('Longitude'))
     if not isinstance(la,(int,float)) or not isinstance(lo,(int,float)) or not (-90<=la<=90 and -180<=lo<=180): return False
     h=msg.get('TrueHeading',511)
-    if not isinstance(h,(int,float)) or not 0<=h<360: h=msg.get('Cog',0)
-    if not isinstance(h,(int,float)) or not 0<=h<360:h=0
+    if not isinstance(h,(int,float)) or not 0<=h<360: h=msg.get('Cog')
+    if not isinstance(h,(int,float)) or not 0<=h<360:h=None
     ships[m]=(name,la,lo,h,time.time())
     return True
 key=os.environ.get('AISSTREAM_API_KEY')
@@ -87,7 +88,9 @@ while active():
                 except TimeoutError:
                     if time.monotonic()-last_msg>120: raise TimeoutError('no AIS messages')
                 else:
-                    d=json.loads(raw)
+                    try: d=json.loads(raw)
+                    except (ValueError, TypeError): continue
+                    if not isinstance(d, dict): continue
                     if 'error' in d or 'Error' in d: raise RuntimeError('subscription rejected')
                     last_msg=time.monotonic()
                     if ingest(d): status='AIS LIVE';delay=5

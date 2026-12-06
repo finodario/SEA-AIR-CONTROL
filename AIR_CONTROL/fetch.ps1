@@ -1,9 +1,10 @@
-param([string]$dir)
+param([string]$dir,[switch]$SettingsOnly)
 $ErrorActionPreference='Stop'
 $c=[Globalization.CultureInfo]::InvariantCulture
 $lat=37.50; $lon=15.08; $source='CATANIA FALLBACK'; $radius=200
 $locationPath=Join-Path $env:LOCALAPPDATA 'SEA-AIR-CONTROL\map-location.json'
 $request=Join-Path $dir 'change-zone.request'
+$postalEndpoint=$env:SEA_AIR_POSTAL_ENDPOINT
 $allowed=@(50,100,200,250,400)
 $selection=@{latitude=$lat;longitude=$lon;label=$source;radius=$radius}
 try {
@@ -13,10 +14,18 @@ try {
   if($allowed -contains $old.radius){$selection.radius=[int]$old.radius}
  }
 } catch {}
-if(!(Test-Path -LiteralPath $locationPath) -or (Test-Path -LiteralPath $request)){
+if($SettingsOnly -and (Test-Path -LiteralPath $request)){
+ $beforeSelection = $selection | ConvertTo-Json -Compress
+ $requestMode=(Get-Content -LiteralPath $request -Raw).Trim()
  Remove-Item -LiteralPath $request -ErrorAction SilentlyContinue
  Add-Type -AssemblyName Microsoft.VisualBasic
  Add-Type -AssemblyName PresentationFramework
+ if($requestMode -eq 'radius'){
+  $range=[Microsoft.VisualBasic.Interaction]::InputBox('Raggio in km: 50, 100, 200, 250 o 400.','SEA & AIR CONTROL - RAGGIO',[string]$selection.radius).Trim()
+  $r=0
+  if([int]::TryParse($range,[ref]$r) -and $allowed -contains $r){$selection.radius=$r}
+  elseif($range){[void][System.Windows.MessageBox]::Show('Raggio non valido.','SEA & AIR CONTROL')}
+ } else {
  $placePrompt="CAP italiano (es. 20121), CAP estero con codice Paese (es. 75001 FR), oppure citta. Annulla per conservare la zona attuale."
  while($true){
   $query=[Microsoft.VisualBasic.Interaction]::InputBox($placePrompt,'SEA & AIR CONTROL - ZONA').Trim()
@@ -28,9 +37,18 @@ if(!(Test-Path -LiteralPath $locationPath) -or (Test-Path -LiteralPath $request)
    } elseif($query -match '^\d{5}$'){$country='IT'}
    $url='https://geocoding-api.open-meteo.com/v1/search?count=5&language=it&format=json&name='+[uri]::EscapeDataString($query)
    if($country){$url+='&countryCode='+$country}
+   if($postalEndpoint -and $country -eq 'IT' -and $query -cmatch '^[0-9]{5}$'){
+    $postalUrl=$postalEndpoint.TrimEnd('?')+'?postalcode='+$query+'&countrycodes=it&format=jsonv2&addressdetails=1&limit=5'
+    $results=@((Invoke-RestMethod -Uri $postalUrl -UserAgent 'SEA-AIR-CONTROL/1.0 (github.com/finodario/SEA-AIR-CONTROL)' -TimeoutSec 10) | Where-Object {
+     $_.address.country_code -eq 'it' -and $_.address.postcode -eq $query -and $_.lat -and $_.lon
+    } | ForEach-Object {
+     [pscustomobject]@{name=$_.display_name;latitude=[double]::Parse($_.lat,$c);longitude=[double]::Parse($_.lon,$c)}
+    })
+   } else {
    $results=@((Invoke-RestMethod -Uri $url -TimeoutSec 10).results | Where-Object {
     $null -ne $_.latitude -and $null -ne $_.longitude -and [math]::Abs($_.latitude) -le 85 -and [math]::Abs($_.longitude) -le 180
    })
+   }
    if(!$results.Count){$placePrompt='Localita non trovata. Riprova con CAP e codice Paese o citta; annulla per conservare la zona.';continue}
    $labels=@($results | ForEach-Object { ($_.name,$_.admin1,$_.country | Where-Object {$_} | Select-Object -Unique) -join ', ' })
    $choices=for($i=0;$i -lt $results.Count;$i++){ '{0}. {1} ({2:F2}, {3:F2})' -f ($i+1),$labels[$i],$results[$i].latitude,$results[$i].longitude }
@@ -53,9 +71,13 @@ if(!(Test-Path -LiteralPath $locationPath) -or (Test-Path -LiteralPath $request)
    $placePrompt='Il servizio di ricerca non risponde. Riprova oppure annulla per mantenere la zona attuale.'
   }
  }
- [IO.Directory]::CreateDirectory((Split-Path -Parent $locationPath)) | Out-Null
- $selection | ConvertTo-Json -Compress | Set-Content -LiteralPath $locationPath -Encoding UTF8
+ }
+ if(($selection | ConvertTo-Json -Compress) -ne $beforeSelection){
+  [IO.Directory]::CreateDirectory((Split-Path -Parent $locationPath)) | Out-Null
+  $selection | ConvertTo-Json -Compress | Set-Content -LiteralPath $locationPath -Encoding UTF8
+ }
 }
+if($SettingsOnly){return}
 $lat=[double]$selection.latitude; $lon=[double]$selection.longitude
 $radius=[int]$selection.radius
 $source=([string]$selection.label) -replace '[\r\n|#\[\]]',''

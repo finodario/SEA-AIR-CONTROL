@@ -52,3 +52,5 @@ La mappa satellitare Esri World Imagery, gli aerei di [adsb.fi](https://adsb.fi/
 Con il pulsante **+** sullo Stretto di Messina si apre il dettaglio da 30 km quando interamente contenuto nella mappa. **Torna alla panoramica** ripristina la vista generale.
 
 **Aggiornamento da una versione precedente:** scarica tutti i file aggiornati insieme. Chiudi Rainmeter e attendi che il vecchio ricevitore AIS si arresti (il suo heartbeat scade dopo circa 180 secondi), poi sostituisci i file e riapri Rainmeter. Non cancellare la chiave AIS locale.
+
+[Portfolio di Dario Finocchiaro · Informatica, software e robotica](https://dariofinocchiaro.it/)

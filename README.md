@@ -18,6 +18,10 @@ Skin Rainmeter per Windows con radar animato, aerei via ADS-B, navi via AIS e ma
 
 Le due righe in basso mostrano lo stato dei servizi e il numero di mezzi visibili. **ADS-B OFFLINE** indica una richiesta fallita, **ADS-B STALE** indica che l’ultimo aggiornamento è scaduto. **AIS KEY REQUIRED** indica che manca la chiave. La copertura e i tempi dei dati dipendono dai ricevitori disponibili nella zona.
 
+## Telemetria CPU: Core Temp
+
+Per visualizzare **temperatura e frequenza della CPU** nella dashboard Rainmeter **Nautilus**, installa [Core Temp](https://www.alcpu.com/CoreTemp/) e lascialo in esecuzione in background. Apri Core Temp prima di caricare la dashboard, oppure aggiorna la skin dopo averlo avviato. È un requisito della dashboard CPU separata, non del radar SEA & AIR CONTROL.
+
 ## Chiave AIS locale
 
 Installa Python per Windows con il launcher py.exe. Apri PowerShell nella cartella del progetto ed esegui py -m pip install -r requirements.txt. Ottieni poi una chiave da [AISstream](https://aisstream.io/) e, in Windows PowerShell, esegui:
